@@ -1,0 +1,398 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Food Rescue - Admin Dashboard</title>
+<link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<header>
+    <div class="logo">🌱 Food Rescue Admin</div>
+    <nav>
+        <a href="index.html">Home</a>
+    </nav>
+</header>
+
+<div class="container">
+
+<h1>Admin Dashboard</h1>
+
+<p class="welcome-text">
+    Welcome to Food Rescue Admin Panel!
+    Manage donations, track collections and help reduce food waste.
+</p>
+
+<nav class="admin-nav">
+    <a href="index.html">Home</a>
+    <a href="donate.html">Donate Food</a>
+    <a href="admin.html">Dashboard</a>
+</nav>
+
+<button id="logoutBtn" class="btn">Logout</button>
+
+<button id="refreshBtn" class="btn">
+    Refresh Donations
+</button>
+
+<p>Manage food donations</p>
+
+<input
+    type="text"
+    id="searchDonation"
+    placeholder="Search restaurant, hostel or food..."
+>
+
+<select id="statusFilter">
+    <option value="All">All Donations</option>
+    <option value="Pending">Pending</option>
+    <option value="Collected">Collected</option>
+    <option value="Distributed">Distributed</option>
+</select>
+
+<div class="summary-cards">
+
+    <div class="card">
+        <h3>Total Donations</h3>
+        <p id="totalCount">0</p>
+    </div>
+
+    <div class="card">
+        <h3>Pending</h3>
+        <p id="pendingCount">0</p>
+    </div>
+
+    <div class="card">
+        <h3>Collected</h3>
+        <p id="collectedCount">0</p>
+    </div>
+
+    <div class="card">
+        <h3>Distributed</h3>
+        <p id="distributedCount">0</p>
+    </div>
+
+    <div class="card">
+        <h3>Total Food Quantity</h3>
+        <p id="quantityCount">0 kg</p>
+    </div>
+
+    <div class="card">
+        <h3>Total People Fed</h3>
+        <p id="peopleCount">0</p>
+    </div>
+
+</div>
+
+<div id="donationList"></div>
+
+</div>
+
+<script type="module">
+
+import {
+    db,
+    auth,
+    collection,
+    onSnapshot,
+    updateDoc,
+    deleteDoc,
+    doc,
+    signOut,
+    onAuthStateChanged
+} from "./firebase.js";
+
+// Your admin account UID
+const ADMIN_UID = "qJhkPUNzCdUlat6xjWC6jaS04X72";
+
+let donations = [];
+let unsubscribe = null;
+
+const list = document.getElementById("donationList");
+
+function showMessage(message) {
+    list.textContent = message;
+}
+
+// Display donations
+function displayDonations() {
+
+    const searchText = document
+        .getElementById("searchDonation")
+        .value.toLowerCase();
+
+    const selectedStatus = document
+        .getElementById("statusFilter")
+        .value;
+
+    // Summary counts
+    document.getElementById("totalCount").textContent =
+        donations.length;
+
+    document.getElementById("pendingCount").textContent =
+        donations.filter(d => (d.status || "Pending") === "Pending").length;
+
+    document.getElementById("collectedCount").textContent =
+        donations.filter(d => d.status === "Collected").length;
+
+    document.getElementById("distributedCount").textContent =
+        donations.filter(d => d.status === "Distributed").length;
+
+    const totalQuantity = donations.reduce(
+        (total, item) => total + (Number(item.quantity) || 0), 0
+    );
+
+    document.getElementById("quantityCount").textContent =
+        totalQuantity + " kg";
+
+    const totalPeople = donations.reduce(
+        (total, item) => total + (Number(item.people) || 0), 0
+    );
+
+    document.getElementById("peopleCount").textContent =
+        totalPeople;
+
+    // Search and filter
+    const filteredDonations = donations.filter(item => {
+
+        const searchableText = [
+            item.business,
+            item.food,
+            item.owner,
+            item.address
+        ].join(" ").toLowerCase();
+
+        const matchesSearch = searchableText.includes(searchText);
+
+        const matchesStatus =
+            selectedStatus === "All" ||
+            (item.status || "Pending") === selectedStatus;
+
+        return matchesSearch && matchesStatus;
+    });
+
+    list.innerHTML = "";
+
+    if (donations.length === 0) {
+        showMessage("No food donations available yet.");
+        return;
+    }
+
+    if (filteredDonations.length === 0) {
+        showMessage("No matching donations found.");
+        return;
+    }
+
+    filteredDonations.forEach(item => {
+
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const title = document.createElement("h3");
+        title.textContent = item.business || "Food Donation";
+
+        const date = document.createElement("p");
+
+        let dateText = "Date unavailable";
+
+        if (item.createdAt && item.createdAt.toDate) {
+            dateText = item.createdAt.toDate().toLocaleString();
+        }
+
+        date.textContent = "Donation Date: " + dateText;
+
+        const details = document.createElement("p");
+
+        details.textContent =
+            "Owner: " + (item.owner || "") +
+            "\nPhone: " + (item.phone || "") +
+            "\nAddress: " + (item.address || "") +
+            "\nFood: " + (item.food || "") +
+            "\nQuantity: " + (item.quantity || "0") + " kg" +
+            "\nPeople: " + (item.people || "") +
+            "\nType: " + (item.type || "") +
+            "\nPrepared: " + (item.prepared || "") +
+            "\nDeadline: " + (item.deadline || "");
+
+        details.style.whiteSpace = "pre-line";
+
+        // Donation status
+        const status = document.createElement("p");
+        status.className = "status-label";
+
+        const currentStatus = item.status || "Pending";
+
+        if (currentStatus === "Pending") {
+            status.style.color = "#ea580c";
+            status.style.background = "#ffedd5";
+        }
+        else if (currentStatus === "Collected") {
+            status.style.color = "#2563eb";
+            status.style.background = "#dbeafe";
+        }
+        else if (currentStatus === "Distributed") {
+            status.style.color = "#15803d";
+            status.style.background = "#dcfce7";
+        }
+
+        status.style.padding = "8px";
+        status.style.borderRadius = "8px";
+        status.style.fontWeight = "bold";
+
+        status.textContent = "Status: " + currentStatus;
+
+        // Status selection
+        const select = document.createElement("select");
+
+        ["Pending", "Collected", "Distributed"].forEach(value => {
+
+            const option = document.createElement("option");
+            option.value = value;
+            option.textContent = value;
+
+            if (value === currentStatus) {
+                option.selected = true;
+            }
+
+            select.appendChild(option);
+        });
+
+        select.addEventListener("change", async function() {
+
+            select.disabled = true;
+
+            try {
+                await updateDoc(
+                    doc(db, "donations", item.id),
+                    { status: select.value }
+                );
+            }
+            catch (error) {
+                alert("Could not update status: " + error.message);
+                select.value = currentStatus;
+            }
+            finally {
+                select.disabled = false;
+            }
+        });
+
+        // Contact donor
+        const phoneLink = document.createElement("a");
+
+        phoneLink.href = "tel:" + (item.phone || "");
+        phoneLink.textContent = "Contact Donor";
+        phoneLink.className = "btn";
+
+        // Delete donation
+        const deleteBtn = document.createElement("button");
+
+        deleteBtn.textContent = "Delete Donation";
+        deleteBtn.className = "btn";
+        deleteBtn.style.background = "#dc2626";
+
+        deleteBtn.onclick = async function() {
+
+            if (confirm("Are you sure you want to delete this donation?")) {
+
+                deleteBtn.disabled = true;
+
+                try {
+                    await deleteDoc(
+                        doc(db, "donations", item.id)
+                    );
+                }
+                catch (error) {
+                    alert("Could not delete donation: " + error.message);
+                    deleteBtn.disabled = false;
+                }
+            }
+        };
+
+        card.appendChild(title);
+        card.appendChild(date);
+        card.appendChild(details);
+        card.appendChild(status);
+        card.appendChild(select);
+        card.appendChild(phoneLink);
+        card.appendChild(deleteBtn);
+
+        list.appendChild(card);
+    });
+}
+
+// Listen for live Firebase donations
+function loadDonations() {
+
+    showMessage("Loading donations...");
+
+    unsubscribe = onSnapshot(
+        collection(db, "donations"),
+
+        snapshot => {
+
+            donations = snapshot.docs.map(document => ({
+                ...document.data(),
+                id: document.id
+            }));
+
+            displayDonations();
+        },
+
+        error => {
+            showMessage("Error loading donations: " + error.message);
+        }
+    );
+}
+
+// Search
+document.getElementById("searchDonation")
+.addEventListener("input", displayDonations);
+
+// Filter
+document.getElementById("statusFilter")
+.addEventListener("change", displayDonations);
+
+// Refresh
+document.getElementById("refreshBtn")
+.addEventListener("click", displayDonations);
+
+// Logout
+document.getElementById("logoutBtn")
+.addEventListener("click", async function() {
+
+    try {
+        if (unsubscribe) unsubscribe();
+
+        await signOut(auth);
+
+        window.location.href = "login.html";
+    }
+    catch (error) {
+        alert("Logout failed: " + error.message);
+    }
+});
+
+// Check admin login
+onAuthStateChanged(auth, user => {
+
+    if (!user) {
+        window.location.href = "login.html";
+        return;
+    }
+
+    if (user.uid !== ADMIN_UID) {
+        showMessage("Access denied. This account is not the admin.");
+        signOut(auth);
+        return;
+    }
+
+    loadDonations();
+});
+
+</script>
+
+</body>
+</html>
