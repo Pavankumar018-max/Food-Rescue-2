@@ -387,7 +387,7 @@ onAuthStateChanged(auth, user => {
         return;
     }
 
-    if (user.uid !== ADMIN_UID) {
+    if (!ADMIN_UIDS.includes(user.uid)) {
         showMessage("Access denied. This account is not the admin.");
         signOut(auth);
         return;
